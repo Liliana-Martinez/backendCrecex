@@ -71,6 +71,7 @@ async function getCollectionRate(idZona) {
       `;
     const resultSumAmount = await queryAsync(sumAmount, [idZona,startDate,endDate]);
     const total = Number(resultSumAmount[0]?.totalCantidad) || 0;
+    console.log('total: ', total);
 
     //Consulta para obtener la sumatoria de "cantidadPagada" que representa lo que al final cobraron en total en la semana las promotoras
     const sumAmountPaid = `
@@ -90,6 +91,7 @@ async function getCollectionRate(idZona) {
     const amountPaid = Number(resultSumAmountPaid[0]?.totalPaidAmount) || 0;
     const extras = Number(resultSumAmountPaid[0]?.totalExtras) || 0;
     const totalPaid = amountPaid + extras;
+    console.log('total pagado: ', totalPaid);
 
     //comparar el resultado de "cantidad" con "cantidadPagada" para obtener los porcentajes
     if (total > 0) { //Preguntar si este if es correcto
@@ -329,7 +331,7 @@ async function getExtras(idZona) {
         const expectedTotal = Number(expectedMoneyResult[0].totalCantidad) || 0;
 
         expectedByZone += expectedTotal;
-        //console.log('esperado por zona: ', expectedByZone);
+        console.log('esperado por zona: ', expectedByZone);
 
         //Consulta para obtener el dinero pagado realmente
         const moneyPaidQuery = `
@@ -350,7 +352,7 @@ async function getExtras(idZona) {
         //console.log('totalExtras: ', totalExtras);
         totalGeneral = totalPaid + totalExtras;
         paidByZone += totalGeneral;
-        //console.log('pagado realmente: ', paidByZone);
+        console.log('pagado realmente: ', paidByZone);
 
         //Obtener la suma de los montos del credito que prestaron en la semana
         const creditAmountQuery = `
@@ -366,29 +368,32 @@ async function getExtras(idZona) {
         const totalCreditAmountResult = await queryAsync(creditAmountQuery, [startDate, endDate, zoneId]);
         const totalCreditAmountByZone = Number(totalCreditAmountResult[0]?.total) || 0; //representa lo de una zona
         totalCreditAmountAllZones += totalCreditAmountByZone; //representa la suma de las zonas
-        //console.log('total de creditos dados en la semana por todas las zonas: ', totalCreditAmountAllZones);
+        console.log('total de creditos dados en la semana por todas las zonas: ', totalCreditAmountAllZones);
       }
 
       //Tengo que calcular que porcentaje representa lo que se pago de lo que realmente se tuvo que haber pagado = percentagePaid
       percentagePaid = Number(((paidByZone / expectedByZone) * 100).toFixed(2));
+      console.log('porcentaje que se pago: ', percentagePaid)
 
       //Calcular la comision del supervisor(a)
       if (percentagePaid >= 100) { //Es decir 100% o mas -> si percentagePaid = 100 o mas
         supervisionCommission = (totalCreditAmountAllZones * 6) / 100;
-      } else if (percentagePaid >= 95 && percentagePaid <= 99) {
+      } else if (percentagePaid >= 95 && percentagePaid <= 99.99) {
         supervisionCommission = (totalCreditAmountAllZones * 5) / 100; //supervisionComission = (totalCreditosZonas * 5) 7 100
-      }  else if (percentagePaid >= 90 && percentagePaid <= 94) {
+      }  else if (percentagePaid >= 90 && percentagePaid <= 94.99) {
         supervisionCommission = (totalCreditAmountAllZones * 4) / 100;
-      } else if (percentagePaid >= 85 && percentagePaid <= 89) {
+      } else if (percentagePaid >= 85 && percentagePaid <= 89.99) {
         supervisionCommission = (totalCreditAmountAllZones * 3) / 100;
-      } else if (percentagePaid >= 80 && percentagePaid <= 84) {
+      } else if (percentagePaid >= 80 && percentagePaid <= 84.99) {
         supervisionCommission = (totalCreditAmountAllZones * 2) / 100;
-      } else if (percentagePaid >= 75 && percentagePaid <= 79) {
+      } else if (percentagePaid >= 75 && percentagePaid <= 79.99) {
         supervisionCommission = (totalCreditAmountAllZones * 1) / 100;
       } else {
         supervisionCommission = 0;
       }
-      //console.log('supervisionCommision: ', (supervisionCommission + advancePaymentAmount));
+
+      console.log('supervision comision: ', supervisionCommission);
+      console.log('comision supervisor: ', (supervisionCommission + collectionRate));
       return supervisionCommission + collectionRate;
     } 
   } else { 
@@ -397,10 +402,10 @@ async function getExtras(idZona) {
 }
 
 //Funcion para guardar el monto extra del formulario en comisiones
-async function saveCommission({ total, description }) {
+async function saveCommission({ total, promoter }) {
 
   // Validaciones
-  if (!description || !description.trim()) {
+  if (!promoter || !promoter.trim()) {
     throw new Error('La descripción es obligatoria');
   }
   if (typeof total !== 'number' || isNaN(total)) {
@@ -411,7 +416,8 @@ async function saveCommission({ total, description }) {
     INSERT INTO caja (fecha, tipoMovimiento, categoria, descripcion, monto)
     VALUES (NOW(), ?, ?, ?, ?)
   `;
-  const result = await queryAsync(insertEgreso, ['egreso', 'comision', description, total]);
+  const result = await queryAsync(insertEgreso, ['egreso', 'comision', promoter, total]);
+  console.log('result:', result);
 
   return result;
 }

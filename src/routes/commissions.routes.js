@@ -18,17 +18,14 @@ router.get('/', async (req, res) => {
 
 // controlador
 router.post('/', async (req, res) => {
-    const { total, description } = req.body;
+    const { total, promoter } = req.body;
 
     try {
-        const resultado = await commissionsController.saveCommission({ total, description});
+        const resultado = await commissionsController.saveCommission({ total, promoter});
         return res.status(201).json({ message: 'Se guardó la comisión correctamente', resultado });
     } catch(error) {
         console.log('error al guardar la comision en caja:', error);
         return res.status(500).json({ error: 'Error al guardar la comisión.'});
     }
 });
-
-
-
 module.exports = router;
