@@ -591,6 +591,7 @@ const searchManagePayments = (nombreCompleto) => {
                 const idCredito = creditoRows[0].idCredito;
                 const queryPagos = `
                     SELECT
+                        idPago,
                         numeroSemana,
                         cantidad,
                         cantidadPagada,

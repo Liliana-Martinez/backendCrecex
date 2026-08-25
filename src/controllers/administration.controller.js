@@ -88,7 +88,9 @@ const updateCredit = async (req, res) => {
             monto,
             semanas,
             abonoSemanal,
-            fechaVencimiento
+            fechaVencimiento,
+            credito.atrasos,
+            credito.recargos
         );
 
 
@@ -121,14 +123,20 @@ const obtenerCredito = async (idCredito) => {
             semanas,
             abonoSemanal,
             fechaEntrega,
-            fechaVencimiento
+            fechaVencimiento,
+            atrasos,
+            recargos,
+            efectivo
         FROM creditos
         WHERE idCredito = ?
     `;
+
     const creditos = await queryAsync(query, [idCredito]);
+
     if (!creditos.length) {
         throw new Error('El crédito no existe.');
     }
+
     return creditos[0];
 };
 //Verifica que no haya semana pagada, ya que solo se podra modificar si es nuevo el credito 
@@ -169,21 +177,38 @@ const calcularAbonoSemanal = (monto,semanas) => {
     return abonoSemanal;
 };
 //Actualiza el credito modificando, monto,semans, abonoSemanal y fecha veniciemt
-const actualizarCredito = async (idCredito,monto,semanas,abonoSemanal,fechaVencimiento) => {
+const actualizarCredito = async (
+    idCredito,
+    monto,
+    semanas,
+    abonoSemanal,
+    fechaVencimiento,
+    atrasos,
+    recargos
+) => {
+
+    const nuevoEfectivo =
+        Number(monto) -
+        Number(atrasos || 0) -
+        Number(recargos || 0);
+
     const query = `
         UPDATE creditos
         SET
             monto = ?,
             semanas = ?,
             abonoSemanal = ?,
-            fechaVencimiento = ?
+            fechaVencimiento = ?,
+            efectivo = ?
         WHERE idCredito = ?
     `;
+
     await queryAsync(query, [
         monto,
         semanas,
         abonoSemanal,
         fechaVencimiento,
+        nuevoEfectivo,
         idCredito
     ]);
 };
@@ -322,9 +347,6 @@ const eliminarSemanasExtra = async (
     await queryAsync(query, [idCredito]);
 
 };
-
-
-
 //Cuando cancela el credito
 const cancelCredit = async (req, res) => {
     try {
@@ -369,7 +391,243 @@ const cancelCredit = async (req, res) => {
 };
 
 
+function obtenerSabadoAnterior() {
+  const hoy = new Date();
+  const sabadoAnterior = new Date(hoy);
+  const day = hoy.getDay();
+  const diffToSaturday = day + 1;
+  sabadoAnterior.setDate(
+    hoy.getDate() - diffToSaturday
+  );
+  sabadoAnterior.setHours(0, 0, 0, 0);
+  return sabadoAnterior;
+}
+async function actualizarEstadosAtrasos() {
+    try {
+        const sabadoAnterior = obtenerSabadoAnterior();
+        const fechaStr = sabadoAnterior.toISOString().split('T')[0];
+
+        const query = `
+            UPDATE pagos
+            SET estado = 'atraso'
+            WHERE fechaEsperada = ?
+            AND estado IN ('falla', 'incompleto')
+        `;
+
+        const result = await queryAsync(query, [fechaStr]);
+
+        const affectedRows = result?.affectedRows || 0;
+
+        console.log(`Semana ${fechaStr} actualizada a 'atraso'`);
+
+        return {
+            success: true,
+            affectedRows
+        };
+
+    } catch (error) {
+        console.error('Error en actualizarEstadosAtrasos:', error);
+        throw error;
+    }
+}
+
+
+async function actualizarEstadosAdelantos() {
+    try {
+        const hoy = new Date();
+        const sabadoAnterior = new Date(hoy);
+        const day = hoy.getDay();
+        const diffToSaturday = day + 1;
+
+        sabadoAnterior.setDate(
+            hoy.getDate() - diffToSaturday + 7
+        );
+
+        sabadoAnterior.setHours(0, 0, 0, 0);
+
+        const fechaStr = sabadoAnterior.toISOString().split('T')[0];
+
+        // Adelantado a pagado cuando cambia la semana
+        const queryPagado = `
+            UPDATE pagos
+            SET estado = 'pagado',
+                fechaPagada = CURDATE()
+            WHERE fechaEsperada = ?
+            AND estado = 'adelantado'
+        `;
+
+        const resultPagado = await queryAsync(queryPagado, [fechaStr]);
+
+        // Adelantado incompleto a incompleto
+        const queryIncompleto = `
+            UPDATE pagos
+            SET estado = 'incompleto'
+            WHERE fechaEsperada = ?
+            AND estado = 'adelantadoIncompleto'
+        `;
+
+        const resultIncompleto = await queryAsync(queryIncompleto, [fechaStr]);
+
+        console.log(`Semana ${fechaStr} actualizada desde adelantados`);
+
+        return {
+            success: true,
+            pagados: resultPagado?.affectedRows || 0,
+            incompletos: resultIncompleto?.affectedRows || 0
+        };
+
+    } catch (error) {
+        console.error('Error en actualizarEstadosAdelantos:', error);
+        throw error;
+    }
+}
+
+
+async function actualizarEstadosFalla() {
+    try {
+        const sabadoAnterior = obtenerSabadoAnterior();
+        const fechaStr = sabadoAnterior.toISOString().split('T')[0];
+
+        const query = `
+            UPDATE pagos
+            SET estado = 'falla'
+            WHERE fechaEsperada = ?
+            AND (estado = 'pendiente' OR estado = 'incompleto')
+        `;
+
+        const result = await queryAsync(query, [fechaStr]);
+
+        const affectedRows = result?.affectedRows || 0;
+
+        console.log(`Pagos actualizados a falla: ${affectedRows}`);
+        console.log(`Semana ${fechaStr} marcada como falla`);
+
+        return {
+            success: true,
+            affectedRows
+        };
+
+    } catch (error) {
+        console.error('Error general en actualizarEstadosFalla:', error);
+        throw error;
+    }
+}
+const ejecutarAtrasos = async (req, res) => {
+    try {
+        const resultado = await actualizarEstadosAtrasos();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Proceso de atrasos ejecutado correctamente',
+            affectedRows: resultado.affectedRows
+        });
+
+    } catch (error) {
+        console.error('Error al ejecutar atrasos:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error al ejecutar el proceso de atrasos'
+        });
+    }
+};
+
+
+const ejecutarAdelantos = async (req, res) => {
+    try {
+        const resultado = await actualizarEstadosAdelantos();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Proceso de adelantos ejecutado correctamente',
+            pagados: resultado.pagados,
+            incompletos: resultado.incompletos
+        });
+
+    } catch (error) {
+        console.error('Error al ejecutar adelantos:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error al ejecutar el proceso de adelantos'
+        });
+    }
+};
+
+
+const ejecutarFalla = async (req, res) => {
+    try {
+        const resultado = await actualizarEstadosFalla();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Proceso de falla ejecutado correctamente',
+            affectedRows: resultado.affectedRows
+        });
+
+    } catch (error) {
+        console.error('Error al ejecutar falla:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error al ejecutar el proceso de falla'
+        });
+    }
+};
+const deletePayment = async (req, res) => {
+    const { idPago } = req.params;
+
+    try {
+        if (!idPago || isNaN(Number(idPago))) {
+            return res.status(400).json({
+                success: false,
+                message: 'El ID del pago no es válido.'
+            });
+        }
+
+        const sql = `
+            DELETE FROM pagos
+            WHERE idPago = ?
+        `;
+
+        db.query(sql, [idPago], (error, result) => {
+            if (error) {
+                console.error('Error al eliminar el pago:', error);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Error al eliminar el pago.'
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'No se encontró el pago que deseas eliminar.'
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: 'Pago eliminado correctamente.',
+                idPago
+            });
+        });
+
+    } catch (error) {
+        console.error('Error en deletePayment:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error interno al eliminar el pago.'
+        });
+    }
+};
 module.exports = {
     updateCredit,
-    cancelCredit
+    cancelCredit,
+    ejecutarAtrasos,
+    ejecutarAdelantos,
+    ejecutarFalla,
+    deletePayment
 };
