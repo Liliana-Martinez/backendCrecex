@@ -31,5 +31,11 @@ router.post(
     '/process/falla',
     administrationController.ejecutarFalla
 );
+// Eliminar pago
+router.delete(
+    '/delete-payment/:idPago',
+    administrationController.deletePayment
+);
 
 module.exports = router;
+

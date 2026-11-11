@@ -88,7 +88,9 @@ const updateCredit = async (req, res) => {
             monto,
             semanas,
             abonoSemanal,
-            fechaVencimiento
+            fechaVencimiento,
+            credito.atrasos,
+            credito.recargos
         );
 
 
@@ -121,14 +123,20 @@ const obtenerCredito = async (idCredito) => {
             semanas,
             abonoSemanal,
             fechaEntrega,
-            fechaVencimiento
+            fechaVencimiento,
+            atrasos,
+            recargos,
+            efectivo
         FROM creditos
         WHERE idCredito = ?
     `;
+
     const creditos = await queryAsync(query, [idCredito]);
+
     if (!creditos.length) {
         throw new Error('El crédito no existe.');
     }
+
     return creditos[0];
 };
 //Verifica que no haya semana pagada, ya que solo se podra modificar si es nuevo el credito 
@@ -169,21 +177,38 @@ const calcularAbonoSemanal = (monto,semanas) => {
     return abonoSemanal;
 };
 //Actualiza el credito modificando, monto,semans, abonoSemanal y fecha veniciemt
-const actualizarCredito = async (idCredito,monto,semanas,abonoSemanal,fechaVencimiento) => {
+const actualizarCredito = async (
+    idCredito,
+    monto,
+    semanas,
+    abonoSemanal,
+    fechaVencimiento,
+    atrasos,
+    recargos
+) => {
+
+    const nuevoEfectivo =
+        Number(monto) -
+        Number(atrasos || 0) -
+        Number(recargos || 0);
+
     const query = `
         UPDATE creditos
         SET
             monto = ?,
             semanas = ?,
             abonoSemanal = ?,
-            fechaVencimiento = ?
+            fechaVencimiento = ?,
+            efectivo = ?
         WHERE idCredito = ?
     `;
+
     await queryAsync(query, [
         monto,
         semanas,
         abonoSemanal,
         fechaVencimiento,
+        nuevoEfectivo,
         idCredito
     ]);
 };
@@ -549,10 +574,60 @@ const ejecutarFalla = async (req, res) => {
         });
     }
 };
+const deletePayment = async (req, res) => {
+    const { idPago } = req.params;
+
+    try {
+        if (!idPago || isNaN(Number(idPago))) {
+            return res.status(400).json({
+                success: false,
+                message: 'El ID del pago no es válido.'
+            });
+        }
+
+        const sql = `
+            DELETE FROM pagos
+            WHERE idPago = ?
+        `;
+
+        db.query(sql, [idPago], (error, result) => {
+            if (error) {
+                console.error('Error al eliminar el pago:', error);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Error al eliminar el pago.'
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'No se encontró el pago que deseas eliminar.'
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: 'Pago eliminado correctamente.',
+                idPago
+            });
+        });
+
+    } catch (error) {
+        console.error('Error en deletePayment:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error interno al eliminar el pago.'
+        });
+    }
+};
 module.exports = {
     updateCredit,
     cancelCredit,
     ejecutarAtrasos,
     ejecutarAdelantos,
-    ejecutarFalla
+    ejecutarFalla,
+    deletePayment
 };
