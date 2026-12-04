@@ -574,43 +574,185 @@ const ejecutarFalla = async (req, res) => {
         });
     }
 };
+
 const deletePayment = async (req, res) => {
     const { idPago } = req.params;
 
-    try {
-        if (!idPago || isNaN(Number(idPago))) {
-            return res.status(400).json({
-                success: false,
-                message: 'El ID del pago no es válido.'
-            });
-        }
+    if (!idPago || isNaN(Number(idPago))) {
+        return res.status(400).json({
+            success: false,
+            message: 'El ID del pago no es válido.'
+        });
+    }
 
-        const sql = `
-            DELETE FROM pagos
+    try {
+        const sqlSelect = `
+            SELECT
+                idPago,
+                cantidadPagada,
+                extras,
+                recargos,
+                adeudo,
+                fechaEsperada,
+                fechaPagada
+            FROM pagos
             WHERE idPago = ?
         `;
 
-        db.query(sql, [idPago], (error, result) => {
+        db.query(sqlSelect, [idPago], (error, results) => {
             if (error) {
-                console.error('Error al eliminar el pago:', error);
+                console.error('Error al consultar el pago:', error);
 
                 return res.status(500).json({
                     success: false,
-                    message: 'Error al eliminar el pago.'
+                    message: 'Error al consultar el pago.'
                 });
             }
 
-            if (result.affectedRows === 0) {
+            if (results.length === 0) {
                 return res.status(404).json({
                     success: false,
-                    message: 'No se encontró el pago que deseas eliminar.'
+                    message: 'No se encontró el pago.'
                 });
             }
 
-            return res.status(200).json({
-                success: true,
-                message: 'Pago eliminado correctamente.',
+            const pago = results[0];
+
+            // Formatear fechas sin alterar el día por zona horaria
+            const formatearFecha = (fecha) => {
+                if (!fecha) return null;
+
+                if (typeof fecha === 'string') {
+                    return fecha.substring(0, 10);
+                }
+
+                const year = fecha.getFullYear();
+                const month = String(fecha.getMonth() + 1).padStart(2, '0');
+                const day = String(fecha.getDate()).padStart(2, '0');
+
+                return `${year}-${month}-${day}`;
+            };
+
+            // Obtener el sábado que inicia la semana
+            const obtenerInicioSemana = (fecha) => {
+                const [year, month, day] = fecha.split('-').map(Number);
+
+                const date = new Date(Date.UTC(year, month - 1, day));
+
+                const diferencia = (date.getUTCDay() + 1) % 7;
+
+                date.setUTCDate(date.getUTCDate() - diferencia);
+
+                return date.toISOString().substring(0, 10);
+            };
+
+            const fechaEsperada = formatearFecha(pago.fechaEsperada);
+            const fechaActual = formatearFecha(new Date());
+
+            if (!fechaEsperada || !fechaActual) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'No se pudieron determinar las fechas del pago.'
+                });
+            }
+
+            const inicioSemanaPago = obtenerInicioSemana(fechaEsperada);
+            const inicioSemanaActual = obtenerInicioSemana(fechaActual);
+
+            let estadoNuevo;
+            let cantidadPagadaNueva;
+            let fechaPagadaNueva = pago.fechaPagada;
+            let esSemanaActual = false;
+
+            const cantidadPagada = Number(pago.cantidadPagada) || 0;
+            const extras = Number(pago.extras) || 0;
+
+            // SEMANA ACTUAL
+            if (inicioSemanaPago === inicioSemanaActual) {
+                estadoNuevo = 'falla';
+                cantidadPagadaNueva = 0;
+                fechaPagadaNueva = '0000-00-00';
+                esSemanaActual = true;
+            }
+
+            // SEMANA ANTERIOR
+            else if (inicioSemanaPago < inicioSemanaActual) {
+                estadoNuevo = 'atraso';
+
+                // Descontar los extras antes de ponerlos en cero
+                cantidadPagadaNueva = Math.max(
+                    0,
+                    cantidadPagada - extras
+                );
+
+                // Conservar la fecha original
+                fechaPagadaNueva = pago.fechaPagada;
+            }
+
+            // SEMANA FUTURA / ADELANTADA
+            else {
+                estadoNuevo = 'pendiente';
+                cantidadPagadaNueva = 0;
+                fechaPagadaNueva = '0000-00-00';
+            }
+
+            const sqlUpdate = `
+                UPDATE pagos
+                SET
+                    cantidadPagada = ?,
+                    extras = 0,
+                    tipoPago = 'efectivo',
+                    estado = ?,
+                    fechaPagada = ?,
+                    adeudo = CASE
+                        WHEN ? = 1 THEN 0
+                        ELSE adeudo
+                    END,
+                    recargos = CASE
+                        WHEN ? = 1 THEN 0
+                        ELSE recargos
+                    END
+                WHERE idPago = ?
+            `;
+
+            const valores = [
+                cantidadPagadaNueva,
+                estadoNuevo,
+                fechaPagadaNueva,
+                esSemanaActual ? 1 : 0,
+                esSemanaActual ? 1 : 0,
                 idPago
+            ];
+
+            db.query(sqlUpdate, valores, (error, result) => {
+                if (error) {
+                    console.error('Error al actualizar el pago:', error);
+
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Error al actualizar el pago.'
+                    });
+                }
+
+                if (result.affectedRows === 0) {
+                    return res.status(404).json({
+                        success: false,
+                        message: 'No se pudo actualizar el pago.'
+                    });
+                }
+
+                return res.status(200).json({
+                    success: true,
+                    message: 'Pago restablecido correctamente.',
+                    idPago,
+                    estado: estadoNuevo,
+                    cantidadPagada: cantidadPagadaNueva,
+                    extras: 0,
+                    adeudo: esSemanaActual ? 0 : pago.adeudo,
+                    tipoPago: 'efectivo',
+                    recargos: esSemanaActual ? 0 : pago.recargos,
+                    fechaPagada: fechaPagadaNueva
+                });
             });
         });
 
@@ -619,7 +761,7 @@ const deletePayment = async (req, res) => {
 
         return res.status(500).json({
             success: false,
-            message: 'Error interno al eliminar el pago.'
+            message: 'Error interno al actualizar el pago.'
         });
     }
 };

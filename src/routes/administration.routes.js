@@ -32,8 +32,8 @@ router.post(
     administrationController.ejecutarFalla
 );
 // Eliminar pago
-router.delete(
-    '/delete-payment/:idPago',
+router.put(
+    '/update-payment/:idPago',
     administrationController.deletePayment
 );
 
