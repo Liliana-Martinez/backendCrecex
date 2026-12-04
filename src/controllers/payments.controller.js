@@ -436,17 +436,18 @@ const obtenerMontoCobrado = async (idZona,startDate,endDate) => {
     SELECT 
       SUM(
         CASE 
+<<<<<<< HEAD
+          WHEN p.estado IN ('pagado', 'incompleto', 'adelantadoIncompleto')
+=======
           WHEN p.estado IN ('pagado','incompleto','adelantadoIncompleto')
+>>>>>>> 8b82ed8688bcff4177cc86b2df924034ffd53ea2
           THEN p.cantidadPagada
           ELSE 0
         END
       ) AS totalPagado,
       SUM(
         CASE 
-          WHEN p.estado IN (
-            'atraso',
-            'pagadoAtrasado'
-          )
+          WHEN p.estado IN ('atraso', 'pagadoAtrasado')
           THEN p.extras
           ELSE 0
         END
