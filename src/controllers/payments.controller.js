@@ -224,48 +224,77 @@ const registrarRecargo = async (datosPago,semanaActual,pagoConAdeudo) => {
     true
   );
 };
-const procesarSemanaActual = async (monto,paymentType,semanas,sabadoActual) => {
+
+const procesarSemanaActual = async (
+  monto,
+  paymentType,
+  semanas,
+  sabadoActual
+) => {
   for (const semana of semanas) {
     if (monto <= 0) {
       break;
     }
-    const fecha =normalizarFecha(semana.fechaEsperada);
-    const esActual = fecha.getTime() ===sabadoActual.getTime();
-    if (esActual &&['pendiente','falla','incompleto'].includes( semana.estado)) {
+
+    const fecha = normalizarFecha(
+      semana.fechaEsperada
+    );
+
+    const esActual =
+      fecha.getTime() === sabadoActual.getTime();
+
+    const estadoAnterior =
+      semana.estado.toLowerCase();
+
+    if (
+      esActual &&
+      ['pendiente', 'falla', 'incompleto'].includes(
+        estadoAnterior
+      )
+    ) {
       const restante =
         Number(semana.cantidad) -
         Number(semana.cantidadPagada || 0);
+
       if (monto >= restante) {
+        const nuevoEstado =
+          estadoAnterior === 'pendiente'
+            ? 'pagado'
+            : 'pagadoAtrasado';
+
         await actualizarPago(
           semana.idPago,
           semana.cantidad,
-          'pagado',
+          nuevoEstado,
           0,
           paymentType,
           0,
           false
         );
+
         monto -= restante;
+
       } else {
         await actualizarPago(
           semana.idPago,
-          Number(
-            semana.cantidadPagada || 0
-          ) + monto,
+          Number(semana.cantidadPagada || 0) + monto,
           'incompleto',
           0,
           paymentType,
           0,
           false
         );
+
         monto = 0;
       }
+
       break;
     }
   }
 
   return monto;
 };
+
 const procesarAtrasos = async (monto,paymentType,semanas) => {
   for (const semana of semanas) {
     if (monto <= 0) {
@@ -436,11 +465,7 @@ const obtenerMontoCobrado = async (idZona,startDate,endDate) => {
     SELECT 
       SUM(
         CASE 
-<<<<<<< HEAD
           WHEN p.estado IN ('pagado', 'incompleto', 'adelantadoIncompleto')
-=======
-          WHEN p.estado IN ('pagado','incompleto','adelantadoIncompleto')
->>>>>>> 8b82ed8688bcff4177cc86b2df924034ffd53ea2
           THEN p.cantidadPagada
           ELSE 0
         END
@@ -543,7 +568,8 @@ const getClientsFromZone = async (idZona) => {
   }
 };
 //Funciones de getClientesFromZone
-const obtenerClientesDeZona = (idZona,fechaEsperada) => {
+
+const obtenerClientesDeZona = (idZona, fechaEsperada) => {
   return new Promise((resolve, reject) => {
     const query = `
       SELECT
@@ -583,7 +609,12 @@ const obtenerClientesDeZona = (idZona,fechaEsperada) => {
         ON c.idZona = z.idZona
       WHERE c.idZona = ?
       AND cr.estado IN ('Activo', 'Vencido')
+
+      ORDER BY
+        p.numeroSemana DESC,
+        cr.idCredito ASC
     `;
+
     db.query(
       query,
       [fechaEsperada, idZona],
@@ -591,11 +622,13 @@ const obtenerClientesDeZona = (idZona,fechaEsperada) => {
         if (error) {
           return reject(error);
         }
+
         resolve(results);
       }
     );
   });
 };
+
 async function calcularPagos(clientes,fechaEsperada) {
   const results = await Promise.all(
     clientes.map(cliente => {

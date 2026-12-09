@@ -440,7 +440,12 @@ const createRenewCredit = async (req, res) => {
 
     try {
 
-        validarDatosCredito({idCliente,monto,semanas,horarioEntrega});
+        validarDatosCredito({
+            idCliente,
+            monto,
+            semanas,
+            horarioEntrega
+        });
 
         const {
             hoy,
@@ -450,7 +455,12 @@ const createRenewCredit = async (req, res) => {
             montoNum,
             recargosNum,
             atrasosNum
-        } = prepararDatosCredito({monto,semanas,recargos,atrasos});
+        } = prepararDatosCredito({
+            monto,
+            semanas,
+            recargos,
+            atrasos
+        });
 
         if (![12, 16].includes(semanasInt)) {
             return res.status(400).json({
@@ -496,6 +506,7 @@ const createRenewCredit = async (req, res) => {
                         'Error al obtener último crédito del cliente:',
                         err
                     );
+
                     return res.status(400).json({
                         error: true,
                         message:
@@ -519,6 +530,10 @@ const createRenewCredit = async (req, res) => {
 
                 const abonoAnterior =
                     creditoActual.abonoSemanal;
+
+                // Identificar si el crédito anterior está cancelado.
+                const creditoCancelado =
+                    creditoActual.estado === 'Cancelado';
 
                 const queryUltimaSemana = `
                     SELECT numeroSemana
@@ -581,6 +596,7 @@ const createRenewCredit = async (req, res) => {
                                 let descuentoSemanas = 0;
                                 let semanasRestantes = 0;
 
+                                // Los pagos cancelados no generan descuentos.
                                 for (const pago of pagosRestantes) {
 
                                     if (
@@ -642,9 +658,11 @@ const createRenewCredit = async (req, res) => {
                                                 ? 10
                                                 : 14;
 
+                                        // Solo se exige el mínimo cuando
+                                        // el crédito anterior NO está cancelado.
                                         if (
-                                            semanasPagadas <
-                                            semanasMinimas
+                                            !creditoCancelado &&
+                                            semanasPagadas < semanasMinimas
                                         ) {
                                             return res.status(400).json({
                                                 error: true,
@@ -672,6 +690,7 @@ const createRenewCredit = async (req, res) => {
                                                 semanasInt,
                                                 montoNum
                                             );
+
                                         } catch (
                                             errorClasificacion
                                         ) {
@@ -705,6 +724,7 @@ const createRenewCredit = async (req, res) => {
                                                         'renovación',
                                                     efectivo
                                                 });
+
                                         } catch (errorInsert) {
                                             console.error(
                                                 'Error al registrar nuevo crédito:',
@@ -727,6 +747,7 @@ const createRenewCredit = async (req, res) => {
                                                     idCredito,
                                                     hoy
                                                 );
+
                                         } catch (errorReferencia) {
                                             console.error(
                                                 'Error al guardar referencia:',
@@ -747,6 +768,7 @@ const createRenewCredit = async (req, res) => {
                                                 abonoSemanal,
                                                 primerSábadoSiguiente
                                             );
+
                                         } catch (errorPagos) {
                                             console.error(
                                                 'Error al registrar pagos:',
@@ -821,10 +843,12 @@ const createRenewCredit = async (req, res) => {
                                                     });
                                                 }
 
+                                                // No cambiar el estado de un crédito cancelado.
                                                 const updateCreditoAnterior = `
                                                     UPDATE ${TABLE_CREDITOS}
                                                     SET estado = 'Pagado'
                                                     WHERE idCredito = ?
+                                                    AND estado <> 'Cancelado'
                                                 `;
 
                                                 db.query(
